@@ -1,7 +1,7 @@
 // Fornecedores, Contratos e Despesas de TI — Grupo Zerbini
 // Login: e-mail + senha forte + código do app autenticador (MFA TOTP do Supabase).
 "use strict";
-const VERSAO = "1.0.0";
+const VERSAO = "1.0.1";
 const sb = supabase.createClient(GF_CONFIG.supabaseUrl, GF_CONFIG.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true, storageKey: "gf-auth" } });
 const BUCKET = "ti-fornecedores", MAX_MB = 20;
 const LOGO = GF_CONFIG.logo || "";
@@ -166,7 +166,12 @@ async function acessoEmail(f) {
   const email = lerEmail(); if (!email) return;
   const btn = f.querySelector(".btn"); btn.disabled = true;
   const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
-  if (error) { L.msg = /saving new user|apenas/i.test(error.message) ? "Acesso permitido apenas para e-mails @grupozerbini.com.br." : /rate|seconds|security purposes/i.test(error.message) ? "Aguarde um minuto antes de pedir outro código." : error.message; btn.disabled = false; render(); return; }
+  if (error && (error.name === "AuthRetryableFetchError" || error.message === "{}")) {
+    // o servidor às vezes demora para enviar o e-mail e a resposta não chega ao navegador, mas o código costuma sair
+    L.info = "O envio demorou para confirmar. Se o código chegar no seu e-mail (veja também o lixo eletrônico), digite abaixo.";
+    gate("acesso_codigo", "lCodigo"); return;
+  }
+  if (error) { const m = String(error.message || ""); L.msg = /saving new user|apenas/i.test(m) ? "Acesso permitido apenas para e-mails @grupozerbini.com.br." : /rate|seconds|security purposes/i.test(m) ? "Aguarde um minuto antes de pedir outro código." : /sending|smtp|email/i.test(m) || !m || m === "{}" || error.status >= 500 ? `Não foi possível enviar o e-mail com o código (erro ${error.status || "no servidor"}). Avise a TI: confira o SMTP do Supabase.` : m; btn.disabled = false; render(); return; }
   gate("acesso_codigo", "lCodigo");
 }
 async function acessoCodigo(f) {
