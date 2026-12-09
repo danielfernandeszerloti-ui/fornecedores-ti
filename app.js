@@ -1,7 +1,7 @@
 // Fornecedores, Contratos e Despesas de TI — Grupo Zerbini
 // Login: e-mail + senha forte + código do app autenticador (MFA TOTP do Supabase).
 "use strict";
-const VERSAO = "1.0.1";
+const VERSAO = "1.0.2";
 const sb = supabase.createClient(GF_CONFIG.supabaseUrl, GF_CONFIG.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true, storageKey: "gf-auth" } });
 const BUCKET = "ti-fornecedores", MAX_MB = 20;
 const LOGO = GF_CONFIG.logo || "";
@@ -479,13 +479,14 @@ function contratosHTML() {
 function faturasHTML() {
   const ma = mesAtual();
   let l = S.fat.slice();
-  if (S.f.comp === undefined) S.f.comp = ma.slice(0, 7);
   if (S.f.comp) l = l.filter(f => f.competencia.slice(0, 7) === S.f.comp);
   if (S.f.st) l = S.f.st === "abertas" ? l.filter(f => ["prevista","recebida","aprovada"].includes(f.status)) : S.f.st === "alerta" ? l.filter(f => f.divergencia || f.duplicada_de) : l.filter(f => f.status === S.f.st);
   if (S.f.forn) l = l.filter(f => f.fornecedor_id === Number(S.f.forn));
   if (S.f.cc) l = l.filter(f => f.centro_custo === S.f.cc);
   if (S.q) { const q = norm(S.q); l = l.filter(f => norm(fNome(f.fornecedor_id) + " " + f.numero_nf + " " + f.observacoes + " " + ((ctr(f.contrato_id) || {}).objeto || "")).includes(q)); }
-  l.sort((a, b) => a.vencimento.localeCompare(b.vencimento) || a.id - b.id);
+  // em aberto primeiro (vencimento mais próximo no topo); depois pagas e canceladas, das mais recentes para as mais antigas
+  const emAberto = f => ["prevista","recebida","aprovada"].includes(f.status);
+  l.sort((a, b) => (emAberto(b) - emAberto(a)) || (emAberto(a) ? a.vencimento.localeCompare(b.vencimento) : b.vencimento.localeCompare(a.vencimento)) || a.id - b.id);
   const ab = S.fat.filter(f => ["prevista","recebida","aprovada"].includes(f.status));
   const venc = ab.filter(f => f.vencimento < hoje());
   const tiles = [["Previstas · não recebidas", ab.filter(f => f.status === "prevista"), "prevista"], ["Recebidas · a aprovar", ab.filter(f => f.status === "recebida"), "recebida"],
@@ -495,7 +496,7 @@ function faturasHTML() {
     (pode("fatura") ? `<button class="btn" data-act="gerarPrev">${ICON("refresh")}Gerar previsão do mês</button><button class="btn primary" data-act="fatForm">${ICON("plus")}Lançar fatura</button>` : ""))
   + `<div class="tiles">${tiles.map(([t, a, st, hot]) => `<button class="card tile ${hot && a.length ? "hot" : ""}" data-act="fatTile" data-st="${st}"><div class="ti">${esc(t)}</div><div class="big">${a.length}</div><div class="mini">${brl0(soma(a, vFat))}</div></button>`).join("")}</div>
   <div class="card filters">${busca("Buscar por fornecedor, NF, contrato ou observação")}
-     <input type="month" data-f="comp" value="${esc(S.f.comp)}" aria-label="Competência" title="Competência (vazio = todas)">
+     <input type="month" data-f="comp" value="${esc(S.f.comp || "")}" aria-label="Competência (vazio = todos os meses)" title="Competência (vazio = todos os meses)">${S.f.comp ? `<button class="btn sm ghost" data-act="fatTodos" style="justify-self:start">Ver todos os meses</button>` : ""}
      ${sel("st", [["abertas","Em aberto"],["alerta","Com divergência/duplicidade"]].concat(Object.entries(ST_FAT).map(([k, v]) => [k, v[0]])), "Todas as situações")}
      ${sel("forn", opcoesForn(), "Todos os fornecedores")}${sel("cc", unicos(lista("centros_custo").concat(S.fat.map(f => f.centro_custo))), "Todos os centros de custo")}</div>`
   + (l.length ? `<div class="card tablewrap"><table class="stack"><thead><tr><th>Fornecedor</th><th>Competência</th><th>NF</th><th>Vencimento</th><th>Situação</th><th class="num">Valor</th><th></th></tr></thead><tbody>
@@ -1078,6 +1079,7 @@ document.addEventListener("click", async e => {
       case "addContato": $("contatos").insertAdjacentHTML("beforeend", contatoRow()); break;
       case "rmRow": b.closest(".crow").remove(); break;
       case "fatTile": S.f = { comp: "", st: b.dataset.st }; S.q = ""; render(); break;
+      case "fatTodos": S.f.comp = ""; render(); break;
       case "fatAprovar": { const f = S.fat.find(x => x.id === id); if (f.duplicada_de && !confirm(`Esta fatura parece repetir a #${f.duplicada_de}. Aprovar assim mesmo?`)) break; if (f.divergencia && !confirm(`${f.divergencia}. Aprovar com este valor?`)) break; await mudarStatusFat(id, "aprovada"); break; }
       case "fatPagar": fatPagar(id); break;
       case "fatStatus": await mudarStatusFat(id, b.dataset.st); break;
