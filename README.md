@@ -3,7 +3,7 @@
 Sistema da TI para gerenciar **fornecedores, contratos, faturas, licenças, serviços, orçamento e incidentes**, com **indicadores para a diretoria**, **alertas automáticos** e **auditoria** de tudo o que é alterado. O visual é o mesmo do sistema de Solicitações de Compra.
 
 - **Endereço:** https://fornecedores.grupozerbini.com.br
-- **Versão atual:** 1.0.1
+- **Versão atual:** 1.0.2
 - **Administrador inicial:** daniel.zerloti@grupozerbini.com.br
 
 ---
@@ -443,7 +443,7 @@ O texto é neutro porque o mesmo e-mail serve para o Compras e para o Fornecedor
 1. Substitua os arquivos alterados no repositório (Add file → Upload files, ou edite pelo GitHub). O Pages publica em 1 ou 2 minutos.
 2. Mantenha o arquivo `CNAME` na raiz.
 3. Quando houver mudança no banco, a versão nova traz um SQL próprio de atualização. **Não rode o `instalar.sql` de novo.**
-4. Peça aos usuários um **Ctrl + F5** se a tela antiga continuar aparecendo. O `index.html` carrega o `app.js` com a versão no endereço (`app.js?v=1.0.1`), o que força a atualização.
+4. Peça aos usuários um **Ctrl + F5** se a tela antiga continuar aparecendo. O `index.html` carrega o `app.js` com a versão no endereço (`app.js?v=1.0.2`), o que força a atualização.
 
 ---
 
@@ -591,5 +591,6 @@ fornecedores-ti/
 
 | Versão | Data | Mudanças |
 |---|---|---|
+| 1.0.2 | 09/12/2026 | Faturas abrem mostrando todos os meses (em aberto primeiro, pelo vencimento mais próximo; depois as pagas, das mais recentes). Botão "Ver todos os meses" para limpar o filtro de competência |
 | 1.0.1 | 08/12/2026 | Mensagem clara quando o envio do código por e-mail falha ou demora. A tela de código abre mesmo se a resposta do servidor não chegar. Permissões explícitas do app no banco (exigência dos projetos novos do Supabase) |
 | 1.0.0 | 07/12/2026 | Primeira versão: 10 módulos, login com senha forte e autenticador, automações diárias, relatório gerencial e auditoria |
