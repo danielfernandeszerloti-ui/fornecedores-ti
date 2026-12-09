@@ -1,7 +1,7 @@
 // Fornecedores, Contratos e Despesas de TI — Grupo Zerbini
 // Login: e-mail + senha forte + código do app autenticador (MFA TOTP do Supabase).
 "use strict";
-const VERSAO = "1.0.2";
+const VERSAO = "1.1.0";
 const sb = supabase.createClient(GF_CONFIG.supabaseUrl, GF_CONFIG.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true, storageKey: "gf-auth" } });
 const BUCKET = "ti-fornecedores", MAX_MB = 20;
 const LOGO = GF_CONFIG.logo || "";
@@ -503,7 +503,7 @@ function faturasHTML() {
     ${l.map(f => { const d = diasAte(f.vencimento), aberta = ["prevista","recebida","aprovada"].includes(f.status); return `<tr class="click" data-act="fatura" data-id="${f.id}">
       <td data-l="Fornecedor"><b style="color:var(--heading)">${esc(fNome(f.fornecedor_id))}</b><small>${esc((ctr(f.contrato_id) || {}).objeto || "Sem contrato")}${f.centro_custo ? " · " + esc(f.centro_custo) : ""}</small>
         ${f.duplicada_de ? `<span class="chip urg">possível duplicada de #${f.duplicada_de}</span> ` : ""}${f.divergencia ? `<span class="chip urg" title="${esc(f.divergencia)}">acima do contratado</span>` : ""}</td>
-      <td data-l="Competência">${fMes(f.competencia)}</td><td data-l="NF">${esc(f.numero_nf) || `<span class="muted">—</span>`}</td>
+      <td data-l="Competência">${fMes(f.competencia)}</td><td data-l="NF">${esc(f.numero_nf) || `<span class="muted">—</span>`}${f.parcela ? ` <span class="chip" title="Parcela">${f.parcela}/${f.parcelas}</span>` : ""}</td>
       <td data-l="Vencimento">${fDia(f.vencimento)} ${aberta && d < 0 ? `<span class="chip urg">vencida</span>` : aberta && d <= 7 ? `<span class="chip warn">${d}d</span>` : ""}${f.pago_em ? `<small>pago ${fDia(f.pago_em)}${f.pago_em > f.vencimento ? " · atraso" : ""}</small>` : ""}</td>
       <td data-l="Situação">${pill(ST_FAT, f.status)}</td>
       <td class="num" data-l="Valor">${brl(vFat(f))}${f.status !== "prevista" && f.valor_previsto != null && Number(f.valor) !== Number(f.valor_previsto) ? `<small>contrato ${brl(f.valor_previsto)}</small>` : ""}</td>
@@ -643,8 +643,8 @@ function csvRelatorio() {
   const R = dadosRelatorio(), q = v => `"${String(v ?? "").replace(/"/g, '""')}"`, n = v => Number(v || 0).toFixed(2).replace(".", ",");
   const linhas = [[GRUPOS[R.g][0], ...R.meses.map(fMes), "Total"].map(q).join(";")]
     .concat(R.linhas.map(r => [q(r.k), ...R.meses.map(m => n(r.ms[m])), n(r.t)].join(";")));
-  const faturas = [["Competência","Fornecedor","CNPJ","Contrato","Empresa","Centro de custo","Categoria","NF","Vencimento","Pago em","Situação","Valor","Valor contrato"].map(q).join(";")]
-    .concat(S.fat.filter(f => f.competencia >= R.de + "-01" && f.competencia <= R.ate + "-01").map(f => [fMes(f.competencia), fNome(f.fornecedor_id), fCnpj((forn(f.fornecedor_id) || {}).cnpj), (ctr(f.contrato_id) || {}).objeto, f.empresa, f.centro_custo, f.categoria, f.numero_nf, fDia(f.vencimento), fDia(f.pago_em), ST_FAT[f.status][0]].map(q).concat([n(vFat(f)), n(f.valor_previsto)]).join(";")));
+  const faturas = [["Competência","Fornecedor","CNPJ","Contrato","Empresa","Centro de custo","Categoria","NF","Parcela","Vencimento","Pago em","Situação","Valor","Valor contrato"].map(q).join(";")]
+    .concat(S.fat.filter(f => f.competencia >= R.de + "-01" && f.competencia <= R.ate + "-01").map(f => [fMes(f.competencia), fNome(f.fornecedor_id), fCnpj((forn(f.fornecedor_id) || {}).cnpj), (ctr(f.contrato_id) || {}).objeto, f.empresa, f.centro_custo, f.categoria, f.numero_nf, f.parcela ? f.parcela + "/" + f.parcelas : "", fDia(f.vencimento), fDia(f.pago_em), ST_FAT[f.status][0]].map(q).concat([n(vFat(f)), n(f.valor_previsto)]).join(";")));
   baixar(`custos-ti-${R.de}-a-${R.ate}.csv`, "﻿" + linhas.join("\r\n") + "\r\n\r\n" + faturas.join("\r\n"), "text/csv;charset=utf-8");
 }
 function baixar(nome, conteudo, tipo) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([conteudo], { type: tipo })); a.download = nome; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); }
@@ -845,7 +845,9 @@ function abrirFatura(id) {
   + kv([["Valor cobrado", f.valor != null ? `<b>${brl(f.valor)}</b>` : `<span class="muted">não recebida</span>`], ["Valor pelo contrato", brl(f.valor_previsto)], ["Competência", fMesLongo(f.competencia)],
     ["Vencimento", fDia(f.vencimento)], ["Nota fiscal", esc(f.numero_nf)], ["Emissão", fDia(f.emissao)],
     ["Contrato", c ? `<button class="linkbtn" data-act="contrato" data-id="${c.id}">${esc(c.objeto)}</button>` : "Sem contrato"], ["Empresa / centro de custo", esc([f.empresa, f.centro_custo].filter(Boolean).join(" · "))], ["Categoria", esc(f.categoria)],
-    ["Aprovada por", f.aprovado_por ? `${esc(f.aprovado_por)}<br><small class="muted">${fDH(f.aprovado_em)}</small>` : ""], ["Pago em", fDia(f.pago_em) + (f.pago_em && f.pago_em > f.vencimento ? ` <span class="chip urg">com atraso</span>` : "")], ["Nº interno", "#" + f.id]])
+    ["Aprovada por", f.aprovado_por ? `${esc(f.aprovado_por)}<br><small class="muted">${fDH(f.aprovado_em)}</small>` : ""], ["Pago em", fDia(f.pago_em) + (f.pago_em && f.pago_em > f.vencimento ? ` <span class="chip urg">com atraso</span>` : "")], ["Nº interno", "#" + f.id + (f.parcela ? ` · parcela <b>${f.parcela} de ${f.parcelas}</b>` : "")]])
+  + (f.grupo_parcelas ? (() => { const ps = S.fat.filter(x => x.grupo_parcelas === f.grupo_parcelas).sort((a, b) => a.parcela - b.parcela);
+      return `<div class="blk"><label>Parcelas desta compra · total ${brl(soma(ps.filter(x => x.status !== "cancelada"), x => x.valor))}</label><div class="files">${ps.map(x => `<div class="file" ${x.id === f.id ? 'style="border-color:var(--accent-2)"' : ""}>${ICON("receipt")}<span class="nm"><button data-act="fatura" data-id="${x.id}">Parcela ${x.parcela}/${x.parcelas} · ${brl(x.valor)}</button></span><small>vence ${fDia(x.vencimento)}</small>${pill(ST_FAT, x.status)}</div>`).join("")}</div></div>`; })() : "")
   + (f.linha_digitavel ? `<div class="blk"><label>Linha digitável do boleto</label><div class="secret">${esc(f.linha_digitavel)}</div><button class="btn sm" style="margin-top:6px" data-act="copiar" data-v="${esc(f.linha_digitavel)}">Copiar</button></div>` : "")
   + (f.observacoes ? `<div class="blk"><label>Observações</label><p class="txt">${esc(f.observacoes)}</p></div>` : "")
   + blocosFim
@@ -868,8 +870,32 @@ function fatForm(id, opts = {}) {
     ${fld("Emissão", inp("emissao", d.emissao || "", 'type="date"'))}${fld("Empresa", selF("empresa", listaOpc("empresas", [d.empresa]), d.empresa, "—"))}${fld("Centro de custo", selF("centro_custo", listaOpc("centros_custo", [d.centro_custo]), d.centro_custo, "—"))}
     ${fld("Categoria", selF("categoria", listaOpc("categorias", [d.categoria]), d.categoria, "—"))}${fld("Linha digitável do boleto", inp("linha_digitavel", d.linha_digitavel), "", "")}<span></span>
     ${fld("Observações", `<textarea name="observacoes">${esc(d.observacoes)}</textarea>`, "full")}</div>
-    <p class="muted" style="margin:0;font-size:13.5px">Boleto e nota fiscal: anexe na tela da fatura, depois de salvar.</p>
+    ${!id && !opts.lancar ? `<div class="note" style="display:flex;flex-direction:column;gap:12px">
+      <label class="check"><input type="checkbox" name="parcelado"> Compra parcelada (um boleto para cada parcela)</label>
+      <div id="parcBox" hidden>
+        <div class="fgrid c3">${fld("Número de parcelas", inp("nparc", 3, 'type="number" min="2" max="120"'))}
+          ${fld("O valor informado acima é", selF("modoValor", [["total","O total da compra (divide entre as parcelas)"],["parcela","O valor de cada parcela"]], "total"))}
+          <div class="fld"><span>Total da compra</span><b id="parcTot" style="padding:10px 0;color:var(--heading)">—</b></div></div>
+        <p class="muted" style="margin:6px 0 8px;font-size:13.5px">Competência e vencimento acima são os da <b>1ª parcela</b>; as próximas seguem mês a mês. Ajuste abaixo o que for diferente.</p>
+        <div class="tablewrap"><table><thead><tr><th>Parcela</th><th>Competência</th><th>Vencimento</th><th class="num">Valor (R$)</th></tr></thead><tbody id="parcTab"></tbody></table></div>
+      </div></div>` : ""}
+    <p class="muted" style="margin:0;font-size:13.5px">Boleto e nota fiscal: anexe na tela da fatura (de cada parcela), depois de salvar.</p>
     <div class="foot"><button type="button" class="btn ghost" data-act="fechar">Cancelar</button><button class="btn primary">Salvar</button></div></form>`);
+}
+// compra parcelada: monta as parcelas a partir do valor, da 1ª competência e do 1º vencimento
+const somaMesData = (d, n) => { const [y, m, dd] = d.split("-").map(Number); const ult = new Date(y, m - 1 + n + 1, 0).getDate(); const x = new Date(y, m - 1 + n, Math.min(dd, ult)); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
+function montarParcelas(form) {
+  const box = $("parcBox"); if (!box) return;
+  box.hidden = !form.parcelado.checked; if (box.hidden) return;
+  const n = Math.min(120, Math.max(2, Number(form.nparc.value) || 2)), v = num(form.valor.value) || 0;
+  const total = form.modoValor.value === "total" ? v : v * n;
+  const cent = Math.round(total * 100), base = Math.floor(cent / n);
+  const comp = form.competencia.value || mesAtual().slice(0, 7), venc = form.vencimento.value;
+  $("parcTot").textContent = brl(total);
+  $("parcTab").innerHTML = Array.from({ length: n }, (_, i) => `<tr><td><b>${i + 1}/${n}</b></td>
+    <td><input type="month" data-p="comp" value="${addMes(comp + "-01", i).slice(0, 7)}" style="border:1px solid var(--border);border-radius:7px;padding:6px 8px"></td>
+    <td><input type="date" data-p="venc" value="${venc ? somaMesData(venc, i) : ""}" style="border:1px solid var(--border);border-radius:7px;padding:6px 8px"></td>
+    <td class="num"><input data-p="valor" inputmode="decimal" value="${numTxt((i === n - 1 ? cent - base * (n - 1) : base) / 100)}" style="border:1px solid var(--border);border-radius:7px;padding:6px 8px;width:120px;text-align:right"></td></tr>`).join("");
 }
 function fatFormContrato(form) {
   const c = ctr(Number(form.contrato_id.value)); if (!c) return;
@@ -886,8 +912,10 @@ async function salvarFat(form) {
   if (!id) row.criado_por = S.eu.email;
   if (row.contrato_id && (!id || S.fat.find(x => x.id === id).contrato_id !== row.contrato_id)) row.valor_previsto = (ctr(row.contrato_id) || {}).valor ?? null;
   if (!row.contrato_id) row.valor_previsto = null;
+  if (!id && form.parcelado && form.parcelado.checked) return salvarParcelas(form, row);
+  const parcAtual = id ? (S.fat.find(x => x.id === id).parcela || 0) : 0;
   // duplicidade (o banco também confere e gera alerta)
-  const dup = S.fat.find(f => f.id !== id && !["prevista","cancelada"].includes(f.status) && ((row.numero_nf && f.fornecedor_id === row.fornecedor_id && f.numero_nf === row.numero_nf) || (row.contrato_id && f.contrato_id === row.contrato_id && f.competencia === row.competencia && Number(f.valor) === row.valor)));
+  const dup = S.fat.find(f => f.id !== id && !["prevista","cancelada"].includes(f.status) && (f.parcela || 0) === parcAtual && ((row.numero_nf && f.fornecedor_id === row.fornecedor_id && f.numero_nf === row.numero_nf) || (row.contrato_id && f.contrato_id === row.contrato_id && f.competencia === row.competencia && Number(f.valor) === row.valor)));
   if (dup && !confirm(`Parece repetida: a fatura #${dup.id} (${fMes(dup.competencia)}, NF ${dup.numero_nf || "s/n"}, ${brl(dup.valor)}) já foi lançada. Lançar assim mesmo?`)) return;
   // lançou fatura nova de um contrato que já tinha a prevista do mês: usa a prevista
   let alvo = id;
@@ -895,6 +923,20 @@ async function salvarFat(form) {
   const r = await salvar("gf_faturas", row, alvo);
   toast(r.divergencia ? "Fatura salva, com valor acima do contratado." : r.duplicada_de ? "Fatura salva e marcada como possível duplicada." : "Fatura salva.");
   await carregar(); render(); abrirFatura(r.id);
+}
+async function salvarParcelas(form, base) {
+  const linhas = [...$("parcTab").querySelectorAll("tr")].map(tr => ({ comp: tr.querySelector("[data-p=comp]").value, venc: tr.querySelector("[data-p=venc]").value, valor: num(tr.querySelector("[data-p=valor]").value) }));
+  const n = linhas.length;
+  if (n < 2) return toast("Informe pelo menos 2 parcelas.");
+  if (linhas.some(l => !l.comp || !l.venc || l.valor == null || l.valor <= 0)) return toast("Confira competência, vencimento e valor de todas as parcelas.");
+  const grupo = (crypto.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)));
+  const rows = linhas.map((l, i) => ({ ...base, competencia: l.comp + "-01", vencimento: l.venc, valor: l.valor, parcela: i + 1, parcelas: n, grupo_parcelas: grupo,
+    linha_digitavel: i === 0 ? base.linha_digitavel : "" }));
+  const ja = base.numero_nf && S.fat.find(f => !["prevista","cancelada"].includes(f.status) && f.fornecedor_id === base.fornecedor_id && f.numero_nf === base.numero_nf);
+  if (ja && !confirm(`A NF ${base.numero_nf} desse fornecedor já tem fatura lançada (#${ja.id}). Lançar as parcelas assim mesmo?`)) return;
+  const { data, error } = await sb.from("gf_faturas").insert(rows).select(); if (error) throw error;
+  toast(`${n} parcelas lançadas. Anexe o boleto de cada uma na tela da parcela.`);
+  await carregar(); render(); abrirFatura(data.sort((a, b) => a.parcela - b.parcela)[0].id);
 }
 async function mudarStatusFat(id, st, extra = {}) {
   const { error } = await sb.from("gf_faturas").update({ status: st, ...extra }).eq("id", id); if (error) return erro(error);
@@ -1029,6 +1071,7 @@ document.addEventListener("input", e => {
   if (t.dataset.in === "q") { S.q = t.value; clearTimeout(tq); tq = setTimeout(render, 160); }
   if (t.id === "lSenha1") { const r = $("lRegras"); if (r) r.outerHTML = regrasHTML(t.value); }
   if (t.id === "impTxt") prepararImport(t.value);
+  if (t.form && t.form.id === "fFat" && ["valor","nparc"].includes(t.name)) montarParcelas(t.form);
   if (t.name === "cnpj") { const d = t.value.replace(/\D/g, "").slice(0, 14); if (d.length === 14) t.value = fCnpj(d); }
 });
 document.addEventListener("change", async e => {
@@ -1043,6 +1086,7 @@ document.addEventListener("change", async e => {
   if (form && form.id === "fFat") {
     if (t.name === "fornecedor_id") { const sc = form.contrato_id, fid = Number(t.value); sc.innerHTML = `<option value="">Sem contrato</option>` + S.ctr.filter(c => c.fornecedor_id === fid).map(c => `<option value="${c.id}">${esc(c.objeto)}</option>`).join(""); const so = S.ctr.filter(c => c.fornecedor_id === fid && ativo(c)); if (so.length === 1) { sc.value = so[0].id; fatFormContrato(form); } }
     if (t.name === "contrato_id" || t.name === "competencia") fatFormContrato(form);
+    if (["parcelado","nparc","modoValor","valor","competencia","vencimento","contrato_id","fornecedor_id"].includes(t.name)) montarParcelas(form);
   }
 });
 ["dragover","dragleave","drop"].forEach(ev => document.addEventListener(ev, e => {
