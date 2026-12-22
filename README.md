@@ -1,9 +1,9 @@
 # Fornecedores, Contratos e Despesas de TI · Grupo Zerbini
 
-Sistema da TI para gerenciar **fornecedores, contratos, faturas, licenças, serviços, orçamento e incidentes**, com **indicadores para a diretoria**, **alertas automáticos** e **auditoria** de tudo o que é alterado. O visual é o mesmo do sistema de Solicitações de Compra.
+Sistema da TI para gerenciar **fornecedores, contratos, faturas, licenças, serviços, orçamento e incidentes**, com **indicadores para a diretoria**, **alertas automáticos** e **auditoria** de tudo o que é alterado. O visual segue o do **Zerbini Helpdesk**: fonte Poppins, cores e logotipo do Grupo Zerbini, cabeçalho com abas e tela de login com a mesma arte.
 
 - **Endereço:** https://fornecedores.grupozerbini.com.br
-- **Versão atual:** 1.1.0
+- **Versão atual:** 1.2.0
 - **Administrador inicial:** daniel.zerloti@grupozerbini.com.br
 
 ---
@@ -256,7 +256,7 @@ Navegador ──HTTPS──► GitHub Pages (fornecedores.grupozerbini.com.br)
 ```
 
 - **Biblioteca:** o site usa `@supabase/supabase-js@2.49.4`, carregada do CDN jsDelivr.
-- **Logotipo:** vem de `https://compras.grupozerbini.com.br/img/logo-128.png`.
+- **Identidade visual:** logotipo (azul no tema claro, branco no escuro), ícone e arte do login vêm do site do Helpdesk (`https://chamados.grupozerbini.com.br/logo-z-azul.png`, `logo-z-branco.png`, `parede-tech.svg`). Para usar outros arquivos, informe `logoClaro`, `logoEscuro` e `arteLogin` no `config.js`.
 - **Chave no navegador:** a chave em `config.js` é a **publishable**, feita para ficar no navegador. Quem protege os dados são as regras do banco (RLS) e o login.
 - **Gravações:** o site grava direto nas tabelas, e o banco decide o que cada papel pode fazer. Aprovação e pagamento passam por um gatilho que confere o papel e a ordem do fluxo.
 - **Documentos:** ficam no bucket privado `ti-fornecedores`, no caminho `{entidade}/{id}/{arquivo}`. Para abrir, o sistema gera um link temporário (2 minutos).
@@ -444,7 +444,7 @@ O texto é neutro porque o mesmo e-mail serve para o Compras e para o Fornecedor
 1. Substitua os arquivos alterados no repositório (Add file → Upload files, ou edite pelo GitHub). O Pages publica em 1 ou 2 minutos.
 2. Mantenha o arquivo `CNAME` na raiz.
 3. Quando houver mudança no banco, a versão nova traz um SQL próprio de atualização. **Não rode o `instalar.sql` de novo.**
-4. Peça aos usuários um **Ctrl + F5** se a tela antiga continuar aparecendo. O `index.html` carrega o `app.js` com a versão no endereço (`app.js?v=1.1.0`), o que força a atualização.
+4. Peça aos usuários um **Ctrl + F5** se a tela antiga continuar aparecendo. O `index.html` carrega o `app.js` com a versão no endereço (`app.js?v=1.2.0`), o que força a atualização.
 
 ---
 
@@ -593,6 +593,7 @@ fornecedores-ti/
 
 | Versão | Data | Mudanças |
 |---|---|---|
+| 1.2.0 | 22/12/2026 | Novo visual, igual ao do Zerbini Helpdesk: fonte Poppins, cores, logotipo, cabeçalho com abas no topo, etiquetas e tela de login com a arte do Helpdesk. Nenhuma mudança no banco |
 | 1.1.0 | 09/12/2026 | Compra parcelada: lança todas as parcelas de uma vez (um boleto por parcela), mostra "parcela X de Y" e as demais parcelas da compra. A regra de duplicidade passa a aceitar a mesma NF em parcelas diferentes. Exige rodar `supabase/atualizar-1.1.0.sql` |
 | 1.0.2 | 09/12/2026 | Faturas abrem mostrando todos os meses (em aberto primeiro, pelo vencimento mais próximo; depois as pagas, das mais recentes). Botão "Ver todos os meses" para limpar o filtro de competência |
 | 1.0.1 | 08/12/2026 | Mensagem clara quando o envio do código por e-mail falha ou demora. A tela de código abre mesmo se a resposta do servidor não chegar. Permissões explícitas do app no banco (exigência dos projetos novos do Supabase) |
