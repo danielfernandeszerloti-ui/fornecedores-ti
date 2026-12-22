@@ -1,10 +1,13 @@
 // Fornecedores, Contratos e Despesas de TI — Grupo Zerbini
 // Login: e-mail + senha forte + código do app autenticador (MFA TOTP do Supabase).
 "use strict";
-const VERSAO = "1.1.0";
+const VERSAO = "1.2.0";
 const sb = supabase.createClient(GF_CONFIG.supabaseUrl, GF_CONFIG.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true, storageKey: "gf-auth" } });
 const BUCKET = "ti-fornecedores", MAX_MB = 20;
-const LOGO = GF_CONFIG.logo || "";
+// mesma identidade visual do Helpdesk (logo azul no tema claro, branco no escuro, arte do login)
+const HD = "https://chamados.grupozerbini.com.br";
+const LOGO_CLARO = GF_CONFIG.logoClaro || HD + "/logo-z-azul.png", LOGO_ESCURO = GF_CONFIG.logoEscuro || HD + "/logo-z-branco.png", ARTE = GF_CONFIG.arteLogin || HD + "/parede-tech.svg";
+const logos = cls => `<img class="${cls} logo-claro" src="${esc(LOGO_CLARO)}" alt="Grupo Zerbini"><img class="${cls} logo-escuro" src="${esc(LOGO_ESCURO)}" alt="Grupo Zerbini">`;
 
 const S = { eu:null, cfg:{}, forn:[], ctr:[], fat:[], lic:[], srv:[], orc:[], inc:[], alt:[], ava:[], alr:[], rel:[], membros:[], aud:[],
   view:"painel", q:"", f:{}, ano:new Date().getFullYear(), mostrarResolvidos:false, carregado:false };
@@ -99,7 +102,14 @@ const senhaForte = s => REGRAS.every(([, t]) => t(s || ""));
 const regrasHTML = s => `<ul class="regras" id="lRegras">${REGRAS.map(([l, t]) => `<li class="${t(s || "") ? "ok" : ""}">${esc(l)}</li>`).join("")}</ul>`;
 
 function gateHTML() {
-  const cab = `<div style="display:flex;gap:12px;align-items:center"><div class="logo">${LOGO ? `<img src="${esc(LOGO)}" alt="">` : ""}</div><div><b style="color:var(--heading);font-size:18px">Fornecedores e Despesas de TI</b><br><small class="muted">Grupo Zerbini</small></div></div>`;
+  const temaIc = `<button class="ib login-tema" data-act="tema" title="Tema claro/escuro" aria-label="Alternar tema">${ICON("moon")}</button>`;
+  return `<div class="login"><div class="login-lado"><img src="${esc(ARTE)}" alt="" class="login-arte">
+      <div class="login-legenda"><span class="login-selo">TI · Grupo Zerbini</span><p class="login-frase">Fornecedores, contratos e despesas de TI num só lugar, com aviso antes de cada vencimento.</p></div></div>
+    <div class="login-form">${temaIc}<div class="login-marca">${logos("")}<div><h1>Fornecedores TI</h1><p>Fornecedores, contratos e despesas de TI do Grupo Zerbini</p></div></div>
+      ${gateCartao()}</div></div>`;
+}
+function gateCartao() {
+  const cab = "";
   const msg = (L.msg ? `<div class="err" role="alert">${esc(L.msg)}</div>` : "") + (L.info ? `<div class="okmsg" role="status">${esc(L.info)}</div>` : "");
   const card = (id, corpo) => `<div class="gate"><form class="card" id="${id}" novalidate>${cab}${corpo}</form></div>`;
   const sair = `<button type="button" class="linkbtn" data-act="sair">Sair</button>`;
@@ -276,14 +286,16 @@ function render() {
   const corpo = ({ painel:painelHTML, alertas:alertasHTML, fornecedores:fornecedoresHTML, contratos:contratosHTML, faturas:faturasHTML, licencas:licencasHTML,
     servicos:servicosHTML, orcamento:orcamentoHTML, incidentes:incidentesHTML, relatorios:relatoriosHTML, auditoria:auditoriaHTML, config:configHTML }[S.view] || painelHTML)();
   const foco = document.activeElement && document.activeElement.id === "fq" ? document.activeElement.selectionStart : null;
-  root.innerHTML = `<div class="app"><aside class="side">
-    <div class="brand"><div class="logo">${LOGO ? `<img src="${esc(LOGO)}" alt="">` : ""}</div><div><b>Fornecedores e Despesas de TI</b><small>Grupo Zerbini</small></div></div>
-    <div class="bar3"></div><div class="navlabel">Gestão de TI</div>
-    <nav class="navs">${vs.map(([k, l, ic]) => { const b = badges[k]; return `<button class="nav ${S.view === k ? "on" : ""}" data-act="go" data-v="${k}">${ICON(ic)}${esc(l)}${b && b[0] ? `<span class="n ${b[1] ? "soft" : ""}">${b[0]}</span>` : ""}</button>`; }).join("")}</nav>
-    <div class="me"><div class="av">${esc(iniciais(S.eu.nome))}</div><div class="who" title="${esc(S.eu.email)}"><b>${esc(S.eu.nome)}</b><small>${esc(PAPEIS[S.eu.papel] || "")}</small></div>
-      <div class="tools"><button class="ib" data-act="tema" title="Tema claro/escuro" aria-label="Alternar tema">${ICON("moon")}</button>
-      <button class="ib" data-act="sair" title="Sair" aria-label="Sair">${ICON("logout")}</button></div></div>
-  </aside><main>${corpo}</main></div>`;
+  root.innerHTML = `<div class="app">
+    <header class="topo"><div class="topo-interno">
+      <a class="marca" href="#painel" data-act="go" data-v="painel">${logos("marca-logo")}<div><strong>Fornecedores TI</strong><small>Fornecedores, contratos e despesas de TI</small></div></a>
+      <div class="usuario"><button class="ib" data-act="tema" title="Tema claro/escuro" aria-label="Alternar tema">${ICON("moon")}</button>
+        <span class="usuario-nome" title="${esc(S.eu.email)}">${esc(S.eu.nome)}<small>${esc(PAPEIS[S.eu.papel] || "")}</small></span>
+        <span class="avatar">${esc(iniciais(S.eu.nome))}</span>
+        <button class="ib" data-act="sair" title="Sair" aria-label="Sair">${ICON("logout")}</button></div>
+    </div></header>
+    <nav class="abas" aria-label="Seções"><div class="abas-interno">${vs.map(([k, l, ic]) => { const b = badges[k]; return `<button class="nav ${S.view === k ? "on" : ""}" data-act="go" data-v="${k}" ${S.view === k ? 'aria-current="page"' : ""}>${ICON(ic)}${esc(l)}${b && b[0] ? `<span class="n ${b[1] ? "" : "hot"}">${b[0]}</span>` : ""}</button>`; }).join("")}</div></nav>
+    <main>${corpo}</main></div>`;
   if (foco != null && $("fq")) { $("fq").focus(); $("fq").setSelectionRange(foco, foco); }
   if (S.view === "painel") desenharGrafico();
 }
@@ -356,7 +368,7 @@ function painelHTML() {
   + `<div class="tiles k4">${tiles.map(([t, b, m, v, hot]) => `<button class="card tile ${hot ? "hot" : ""}" data-act="go" data-v="${v}"><div class="ti">${esc(t)}</div><div class="big">${esc(String(b))}</div><div class="mini">${m}</div></button>`).join("")}</div>
   <div class="card panel"><div class="panelhead"><h2>Evolução das despesas · últimos 12 meses</h2><span class="muted">Realizado × orçado</span></div>
     <div class="fig" id="fig12"><svg></svg></div>
-    <div class="legend"><span><i style="background:#212f96"></i>Realizado</span><span><i style="background:var(--accent)"></i>Previsto (não recebido)</span><span><i style="background:var(--pink);height:3px"></i>Orçado</span></div></div>
+    <div class="legend"><span><i style="background:var(--serie-1)"></i>Realizado</span><span><i style="background:var(--accent)"></i>Previsto (não recebido)</span><span><i style="background:var(--pink);height:3px"></i>Orçado</span></div></div>
   <div class="grid2">
     <div class="card panel"><div class="panelhead"><h2>Custo por empresa · ${esc(fMes(ma))}</h2></div>${barras(porEmp, soma(porEmp, x => x.v))}</div>
     <div class="card panel"><div class="panelhead"><h2>Custo por centro de custo · ${esc(fMes(ma))}</h2></div>${barras(porCC, soma(porCC, x => x.v))}</div>
@@ -384,7 +396,7 @@ function desenharGrafico() {
     if (W >= 520) for (let k = 0; k <= 4; k++) { const v = max * k / 4; s += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--row)"/><text x="${pad.l - 8}" y="${y(v) + 4}" text-anchor="end">${esc(v >= 1000 ? Math.round(v / 1000).toLocaleString("pt-BR") + " mil" : Math.round(v))}</text>`; }
     I.meses12.forEach((m, i) => {
       const x = pad.l + i * bw + bw * .18, w = bw * .64;
-      s += `<rect x="${x}" y="${y(real[i])}" width="${w}" height="${y(0) - y(real[i])}" rx="3" fill="#212f96"><title>${fMes(m)}: ${brl(real[i])}</title></rect>`;
+      s += `<rect x="${x}" y="${y(real[i])}" width="${w}" height="${y(0) - y(real[i])}" rx="3" fill="var(--serie-1)"><title>${fMes(m)}: ${brl(real[i])}</title></rect>`;
       if (prev[i]) s += `<rect x="${x}" y="${y(real[i] + prev[i])}" width="${w}" height="${y(0) - y(prev[i])}" rx="3" fill="var(--accent)"><title>${fMes(m)} previsto: ${brl(prev[i])}</title></rect>`;
       if (W >= 360 || i % 2 === 0) s += `<text x="${x + w / 2}" y="${H - 8}" text-anchor="middle">${fMes(m)}</text>`;
     });
