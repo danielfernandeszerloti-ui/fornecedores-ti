@@ -1,7 +1,7 @@
 // Fornecedores, Contratos e Despesas de TI — Grupo Zerbini
 // Login: e-mail + senha forte + código do app autenticador (MFA TOTP do Supabase).
 "use strict";
-const VERSAO = "1.2.0";
+const VERSAO = "1.3.0";
 const sb = supabase.createClient(GF_CONFIG.supabaseUrl, GF_CONFIG.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true, storageKey: "gf-auth" } });
 const BUCKET = "ti-fornecedores", MAX_MB = 20;
 // mesma identidade visual do Helpdesk (logo azul no tema claro, branco no escuro, arte do login)
@@ -9,7 +9,7 @@ const HD = "https://chamados.grupozerbini.com.br";
 const LOGO_CLARO = GF_CONFIG.logoClaro || HD + "/logo-z-azul.png", LOGO_ESCURO = GF_CONFIG.logoEscuro || HD + "/logo-z-branco.png", ARTE = GF_CONFIG.arteLogin || HD + "/parede-tech.svg";
 const logos = cls => `<img class="${cls} logo-claro" src="${esc(LOGO_CLARO)}" alt="Grupo Zerbini"><img class="${cls} logo-escuro" src="${esc(LOGO_ESCURO)}" alt="Grupo Zerbini">`;
 
-const S = { eu:null, cfg:{}, forn:[], ctr:[], fat:[], lic:[], srv:[], orc:[], inc:[], alt:[], ava:[], alr:[], rel:[], membros:[], aud:[],
+const S = { eu:null, cfg:{}, forn:[], ctr:[], fat:[], lic:[], srv:[], orc:[], inc:[], alt:[], ava:[], alr:[], rel:[], membros:[], aud:[], sols:[], fcCfg:{}, ev:{},
   view:"painel", q:"", f:{}, ano:new Date().getFullYear(), mostrarResolvidos:false, carregado:false };
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
@@ -258,6 +258,7 @@ async function carregar() {
   S.cfg = Object.fromEntries(cfg.map(r => [r.chave, r.valor]));
   Object.assign(S, { forn:fo, ctr:ct, fat:fa, lic:li, srv:se, orc:oc, inc:ic, alt:al, ava:av, alr:ar, rel:re, carregado:true });
   if (pode("admin")) S.membros = await tudo("gf_membros", "email");
+  await carregarCompras();
 }
 async function recarregar() { try { await carregar(); render(); if (MODAL.reabrir) MODAL.reabrir(); } catch (e) { erro(e); } }
 async function salvar(t, row, id) {
@@ -268,7 +269,7 @@ async function salvar(t, row, id) {
 // ---------- navegação ----------
 const VIEWS = [
   ["painel","Painel","grid"], ["alertas","Alertas","bell"], ["fornecedores","Fornecedores","building"], ["contratos","Contratos","sign"],
-  ["faturas","Faturas","receipt"], ["licencas","Licenças","key"], ["servicos","Serviços","server"], ["orcamento","Orçamento","pie"],
+  ["faturas","Faturas","receipt"], ["compras","Compras","box"], ["licencas","Licenças","key"], ["servicos","Serviços","server"], ["orcamento","Orçamento","pie"],
   ["incidentes","Incidentes","alert"], ["relatorios","Relatórios","chart"], ["auditoria","Auditoria","history"], ["config","Configurações","gear"]];
 function lerHash() { const h = location.hash.replace("#", ""); if (VIEWS.some(v => v[0] === h)) S.view = h; }
 function irPara(v) { S.view = v; S.q = ""; S.f = {}; if (location.hash !== "#" + v) history.replaceState(null, "", "#" + v); render(); window.scrollTo(0, 0); if (v === "auditoria") carregarAuditoria(); }
@@ -281,9 +282,9 @@ function render() {
   if (!S.carregado) { root.innerHTML = `<div class="loading">Carregando dados…</div>`; return; }
   const ab = alertasAbertos(), crit = ab.filter(a => a.nivel === "critico").length;
   const aAprovar = S.fat.filter(f => f.status === "recebida").length;
-  const badges = { alertas: [crit || ab.filter(a => a.nivel !== "info").length, !crit], faturas: [aAprovar, true] };
+  const badges = { alertas: [crit || ab.filter(a => a.nivel !== "info").length, !crit], faturas: [aAprovar, true], compras: [S.sols.filter(precisaDeMim).length, false] };
   const vs = VIEWS.filter(([k]) => k !== "config" || pode("admin"));
-  const corpo = ({ painel:painelHTML, alertas:alertasHTML, fornecedores:fornecedoresHTML, contratos:contratosHTML, faturas:faturasHTML, licencas:licencasHTML,
+  const corpo = ({ painel:painelHTML, alertas:alertasHTML, fornecedores:fornecedoresHTML, contratos:contratosHTML, faturas:faturasHTML, compras:comprasHTML, licencas:licencasHTML,
     servicos:servicosHTML, orcamento:orcamentoHTML, incidentes:incidentesHTML, relatorios:relatoriosHTML, auditoria:auditoriaHTML, config:configHTML }[S.view] || painelHTML)();
   const foco = document.activeElement && document.activeElement.id === "fq" ? document.activeElement.selectionStart : null;
   root.innerHTML = `<div class="app">
@@ -708,6 +709,193 @@ function configHTML() {
   <p class="muted" style="font-size:13px">Versão ${VERSAO}</p>`;
 }
 
+
+// ---------- compras (Solicitações de Compra do Financeiro, no mesmo banco) ----------
+// A TI pede aqui; a solicitação entra na fila normal do Financeiro no sistema de Compras.
+const BUCKET_FC = "compras", MAX_MB_FC = 15;
+const ST_COMPRA = { aguardando_aprovacao:["Aguardando aprovação","st-sol"], reprovada:["Reprovada","st-bad"], aprovada:["Aprovada · aguardando compra","st-prep"],
+  comprada:["Comprada · aguardando comprovante","st-res"], comprovante_enviado:["Comprovante em conferência","st-man"], finalizada:["Finalizada","st-ok"], cancelada:["Cancelada","st-desc"] };
+const ABERTAS_FC = ["aguardando_aprovacao","reprovada","aprovada","comprada","comprovante_enviado"];
+const REC = { unica:"Compra única", mensal:"Assinatura mensal", anual:"Assinatura anual" }, POR = { unica:"", mensal:"/mês", anual:"/ano" };
+const REC_TXT = { unica:"Pagamento uma vez só.", mensal:"Cobrança todo mês (ex.: software, serviço). Informe nos itens o valor por mês.", anual:"Cobrança uma vez por ano (ex.: licença anual). Informe nos itens o valor por ano." };
+const codC = id => "#" + String(id).padStart(4, "0");
+const minha = s => S.eu && s.solicitante_email === S.eu.email;
+const itensC = s => (s.fc_itens || []).slice().sort((a, b) => a.ordem - b.ordem || a.id - b.id);
+const anexosC = (s, t) => (s.fc_anexos || []).filter(a => a.tipo === t).sort((a, b) => a.id - b.id);
+const solC = id => S.sols.find(s => s.id === id);
+const precisaDeMim = s => minha(s) && (s.status === "reprovada" || s.status === "comprada" || (s.status === "aprovada" && s.quem_compra === "solicitante"));
+const listaFc = k => Array.isArray(S.fcCfg[k]) ? S.fcCfg[k] : [];
+async function carregarCompras() {
+  try {
+    const [cfg, sols] = await Promise.all([sb.from("fc_config").select("*"),
+      sb.from("fc_solicitacoes").select("*, fc_itens(*), fc_anexos(*)").order("id", { ascending: false }).limit(1000)]);
+    if (cfg.error) throw cfg.error; if (sols.error) throw sols.error;
+    S.fcCfg = Object.fromEntries(cfg.data.map(r => [r.chave, r.valor]));
+    // só as compras da TI e as próprias (quem também é do Financeiro enxergaria a empresa toda)
+    S.sols = sols.data.filter(s => s.setor === "TI" || minha(s));
+  } catch (e) { console.warn("Compras indisponível:", e); S.sols = []; }
+}
+function proximoC(s) {
+  const d = minha(s);
+  switch (s.status) {
+    case "aguardando_aprovacao": return "Aguardando o Financeiro aprovar";
+    case "reprovada": return d ? "Ajuste e reenvie, ou cancele" : "Aguardando quem pediu ajustar";
+    case "aprovada": return s.quem_compra === "solicitante" ? (d ? "Você faz a compra e anexa o comprovante" : "Quem pediu vai comprar") : "Aguardando o Financeiro/Compras comprar";
+    case "comprada": return d ? "Quando receber, anexe o comprovante" : "Aguardando o comprovante";
+    case "comprovante_enviado": return "O Financeiro está conferindo o comprovante";
+    default: return "";
+  }
+}
+function comprasHTML() {
+  let l = S.sols.slice();
+  if (S.f.cst) l = S.f.cst === "abertas" ? l.filter(s => ABERTAS_FC.includes(s.status)) : S.f.cst === "eu" ? l.filter(precisaDeMim)
+    : S.f.cst === "apcomp" ? l.filter(s => ["aprovada","comprada"].includes(s.status)) : l.filter(s => s.status === S.f.cst);
+  if (S.q) { const q = norm(S.q); l = l.filter(s => norm([codC(s.id), s.titulo, s.solicitante_nome, s.justificativa, s.nf_numero, ...itensC(s).map(i => i.item + " " + i.fornecedor)].join(" ")).includes(q)); }
+  const ab = S.sols.filter(s => ABERTAS_FC.includes(s.status)), eu = S.sols.filter(precisaDeMim);
+  const mes = hoje().slice(0, 7), fin = S.sols.filter(s => s.status === "finalizada" && String(s.conferido_em || "").slice(0, 7) === mes);
+  const tiles = [["Precisam de você", eu, "eu", true], ["Aguardando aprovação", S.sols.filter(s => s.status === "aguardando_aprovacao"), "aguardando_aprovacao"],
+    ["Aprovadas / compradas", S.sols.filter(s => ["aprovada","comprada"].includes(s.status)), "apcomp"], ["Finalizadas no mês", fin, "finalizada"]];
+  const valor = s => s.valor_pago ?? s.valor_estimado;
+  return head("Compras", "Pedidos de compra da TI. Vão para a fila do Financeiro no sistema de Compras; o andamento aparece aqui.",
+    `<button class="btn primary" data-act="compraForm">${ICON("plus")}Nova solicitação</button>`)
+  + `<div class="tiles">${tiles.map(([t, a, st, hot]) => `<button class="card tile ${hot && a.length ? "hot" : ""}" data-act="cTile" data-st="${st}"><div class="ti">${esc(t)}</div><div class="big">${a.length}</div><div class="mini">${brl0(soma(a, valor))}</div></button>`).join("")}</div>
+  <div class="card filters">${busca("Buscar por número, título, item, fornecedor, NF")}
+    ${sel("cst", [["abertas","Em aberto"],["eu","Precisam de você"]].concat(Object.entries(ST_COMPRA).map(([k, v]) => [k, v[0]])), "Todas as situações")}</div>`
+  + (l.length ? `<div class="card tablewrap"><table class="stack"><thead><tr><th>Nº</th><th>Solicitação</th><th>Pedida por</th><th>Situação</th><th class="num">Valor</th></tr></thead><tbody>
+    ${l.map(s => { const it = itensC(s), nx = proximoC(s), pz = s.necessario_ate && ABERTAS_FC.includes(s.status) ? diasAte(s.necessario_ate) : null; return `<tr class="click" data-act="compra" data-id="${s.id}">
+      <td data-l="Nº"><b>${codC(s.id)}</b><small>${fDia(s.criado_em)}</small></td>
+      <td data-l="Solicitação"><b style="color:var(--heading)">${esc(s.titulo)}</b>${s.urgente && ABERTAS_FC.includes(s.status) ? ` <span class="chip urg">urgente</span>` : ""}${s.recorrencia && s.recorrencia !== "unica" ? ` <span class="chip">${esc(REC[s.recorrencia])}</span>` : ""}
+        <small>${esc(it.slice(0, 3).map(i => `${i.quantidade}× ${i.item}`).join(", "))}${it.length > 3 ? "…" : ""}</small>
+        ${nx ? `<small style="color:${precisaDeMim(s) ? "var(--rosa)" : "var(--texto-2)"};font-weight:600">${esc(nx)}${pz != null && pz < 0 ? " · prazo vencido" : ""}</small>` : ""}</td>
+      <td data-l="Pedida por">${esc(s.solicitante_nome)}</td>
+      <td data-l="Situação">${pill(ST_COMPRA, s.status)}</td>
+      <td class="num" data-l="Valor">${valor(s) != null ? brl(valor(s)) + (POR[s.recorrencia || "unica"] || "") : `<span class="muted">sem valor</span>`}<small>${s.valor_pago != null ? "pago" : "estimado"}</small></td></tr>`; }).join("")}</tbody></table></div>`
+    : vazio(S.sols.length ? "Nada encontrado" : "Nenhuma compra pedida ainda", S.sols.length ? "Ajuste a busca ou o filtro." : "Use Nova solicitação para pedir uma compra ao Financeiro. Depois da aprovação, alguém compra e você anexa o comprovante."));
+}
+async function abrirCompra(id) {
+  const s = solC(id); if (!s) { toast("Solicitação não encontrada."); return; }
+  const it = itensC(s), d = minha(s), orc = anexosC(s, "orcamento"), comp = anexosC(s, "comprovante");
+  const arq = a => `<div class="file">${ICON("clip")}<span class="nm"><button data-act="compraArq" data-c="${esc(a.caminho)}">${esc(a.nome)}</button></span><small>${tam(a.tamanho)}${a.recusado ? " · devolvido" : ""}</small></div>`;
+  const acoes = [];
+  if (d && ["aguardando_aprovacao","reprovada"].includes(s.status)) acoes.push(`<button class="btn ${s.status === "reprovada" ? "primary" : ""}" data-act="compraForm" data-id="${s.id}">${ICON("edit")}${s.status === "reprovada" ? "Ajustar e reenviar" : "Editar"}</button>`);
+  if (d && s.quem_compra === "solicitante" && ["aprovada","comprada"].includes(s.status)) acoes.push(`<button class="btn" data-act="compraReg" data-id="${s.id}">${ICON("box")}${s.status === "comprada" ? "Atualizar compra" : "Registrar compra"}</button>`);
+  if (d && ["aprovada","comprada"].includes(s.status)) acoes.push(`<button class="btn primary" data-act="compraComp" data-id="${s.id}">${ICON("clip")}${s.devolucoes ? "Anexar novo comprovante" : "Anexar comprovante"}</button>`);
+  if (d && ["aguardando_aprovacao","reprovada","aprovada"].includes(s.status)) acoes.push(`<button class="btn ghost" data-act="compraCanc" data-id="${s.id}">${ICON("x")}Cancelar</button>`);
+  abrirModal(tituloModal(`${codC(s.id)} · ${s.titulo}`, `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:-4px 0 14px">${pill(ST_COMPRA, s.status)}${s.urgente && ABERTAS_FC.includes(s.status) ? `<span class="chip urg">urgente</span>` : ""}</div>`)
+    + (s.status === "reprovada" ? `<div class="badnote" style="margin-bottom:12px"><b>Reprovada pelo Financeiro:</b> ${esc(s.decisao_obs)}</div>` : "")
+    + (s.status === "cancelada" ? `<div class="note" style="margin-bottom:12px"><b>Cancelada:</b> ${esc(s.cancelado_motivo)}</div>` : "")
+    + (s.devolucao_obs && ["aprovada","comprada"].includes(s.status) ? `<div class="warnnote" style="margin-bottom:12px"><b>Comprovante devolvido pelo Financeiro:</b> ${esc(s.devolucao_obs)}</div>` : "")
+    + (proximoC(s) ? `<div class="note" style="margin-bottom:12px"><b>Próximo passo:</b> ${esc(proximoC(s))}</div>` : "")
+    + kv([["Pedida por", esc(s.solicitante_nome)], ["Aberta em", fDH(s.criado_em)], ["Necessário até", fDia(s.necessario_ate)], ["Quem compra", s.quem_compra === "solicitante" ? "Quem pediu" : "Financeiro/Compras"],
+      ["Tipo", esc(REC[s.recorrencia] || "Compra única")], ["Forma de pagamento", esc(s.forma_pagamento)], ["Empresa", esc(s.empresa)],
+      ["Valor estimado", s.valor_estimado != null ? brl(s.valor_estimado) + (POR[s.recorrencia || "unica"] || "") : ""], ["Aprovada em", s.decidido_em && s.status !== "reprovada" ? fDH(s.decidido_em) : ""],
+      s.pedido || s.previsao ? ["Pedido / previsão", esc([s.pedido, s.previsao && "chega " + fDia(s.previsao)].filter(Boolean).join(" · "))] : null,
+      s.valor_pago != null ? ["Valor pago", `<b>${brl(s.valor_pago)}</b>${s.data_compra ? `<small> em ${fDia(s.data_compra)}</small>` : ""}`] : null, s.nf_numero ? ["Nota fiscal", esc(s.nf_numero)] : null,
+      s.conferido_em ? ["Finalizada em", fDH(s.conferido_em)] : null])
+    + `<div class="blk"><label>Justificativa</label><p style="margin:0;white-space:pre-wrap">${esc(s.justificativa)}</p></div>
+    <div class="blk"><label>Itens</label><div class="tablewrap"><table><thead><tr><th>Item</th><th class="num">Qtd.</th><th class="num">Valor un.</th><th class="num">Total</th><th>Fornecedor</th></tr></thead><tbody>
+      ${it.map(i => `<tr><td><b>${esc(i.item)}</b>${i.link ? `<small>${/^https?:\/\//i.test(i.link) ? `<a href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">link</a>` : esc(i.link)}</small>` : ""}</td><td class="num">${i.quantidade}</td><td class="num">${i.valor_unit != null ? brl(i.valor_unit) : "—"}</td><td class="num">${i.valor_unit != null ? brl(i.valor_unit * i.quantidade) : "—"}</td><td>${esc(i.fornecedor)}</td></tr>`).join("")}</tbody></table></div></div>
+    ${orc.length ? `<div class="blk"><label>Orçamentos</label><div class="files">${orc.map(arq).join("")}</div></div>` : ""}
+    ${comp.length ? `<div class="blk"><label>Comprovantes</label><div class="files">${comp.map(arq).join("")}</div></div>` : ""}
+    <div class="blk"><label>Histórico</label><div id="compraHist"><p class="muted">Carregando…</p></div></div>
+    <div class="foot"><button class="btn" data-act="fechar">Fechar</button>${acoes.join("")}</div>`, "det");
+  MODAL.reabrir = null;
+  const { data } = await sb.from("fc_eventos").select("*").eq("solicitacao_id", id).order("id");
+  const h = $("compraHist"); if (h) h.innerHTML = data && data.length ? `<ul class="hist">${data.slice().reverse().map(e => `<li><time>${fDH(e.em)}</time><span>${esc(e.texto)} <em>· ${esc(e.por_nome)}</em></span></li>`).join("")}</ul>` : `<p class="muted" style="margin:0">Sem histórico.</p>`;
+}
+function itemRow(i, k) {
+  return `<div class="itrow crow" style="display:grid;grid-template-columns:minmax(0,3fr) 70px minmax(0,1.2fr) minmax(0,1.6fr) auto;gap:8px;align-items:end;margin-bottom:8px">
+    <label class="fld"><span>Item <i>*</i></span><input name="i_item" maxlength="200" value="${esc(i.item || "")}" placeholder="Descrição"></label>
+    <label class="fld"><span>Qtd.</span><input name="i_qtd" type="number" min="1" max="9999" value="${esc(i.quantidade || 1)}"></label>
+    <label class="fld"><span>Valor unit.</span><input name="i_valor" inputmode="decimal" value="${esc(i.valor_unit != null && i.valor_unit !== "" ? numTxt(i.valor_unit) : "")}" placeholder="0,00"></label>
+    <label class="fld"><span>Fornecedor</span><input name="i_forn" maxlength="120" value="${esc(i.fornecedor || "")}"></label>
+    <button type="button" class="ib" data-act="compraRmItem" title="Remover item" aria-label="Remover item">${ICON("trash")}</button>
+    <label class="fld" style="grid-column:1/-1"><span>Link ou observação</span><input name="i_link" maxlength="600" value="${esc([i.link, i.obs].filter(Boolean).join(" · "))}" placeholder="https://… (opcional)"></label></div>`;
+}
+function lerItensCompra(f) {
+  return [...f.querySelectorAll(".itrow")].map(r => { const g = n => r.querySelector(`[name=${n}]`).value.trim(); const v = num(g("i_valor"));
+    return { item: g("i_item"), quantidade: parseInt(g("i_qtd")) || 1, valor_unit: v != null && v >= 0 ? String(Math.round(v * 100) / 100) : "", fornecedor: g("i_forn"), link: g("i_link") }; }).filter(i => i.item);
+}
+function totalCompra(f) {
+  const t = lerItensCompra(f).reduce((a, i) => a + (Number(i.valor_unit) || 0) * i.quantidade, 0), rec = (f.querySelector("[name=recorrencia]:checked") || {}).value || "unica";
+  $("compraTot").textContent = t ? "Total estimado: " + brl(t) + POR[rec] : "";
+}
+function compraForm(id) {
+  const s = id ? solC(id) : null, d = s || { titulo:"", justificativa:"", necessario_ate:"", forma_pagamento:"", empresa:"", urgente:false, recorrencia:"unica", quem_compra:"financeiro" };
+  const it = s ? itensC(s) : [{}], empresas = unicos(listaFc("empresas").concat(lista("empresas")));
+  const radio = (n, v, l, on) => `<label class="check"><input type="radio" name="${n}" value="${v}" ${on ? "checked" : ""}> ${esc(l)}</label>`;
+  abrirModal(tituloModal(s ? (s.status === "reprovada" ? `Ajustar e reenviar ${codC(s.id)}` : `Editar ${codC(s.id)}`) : "Nova solicitação de compra")
+    + (s && s.status === "reprovada" ? `<div class="badnote" style="margin-bottom:12px"><b>Motivo da reprovação:</b> ${esc(s.decisao_obs)}</div>` : "")
+    + `<form id="fCompra" data-id="${s ? s.id : ""}"><div class="fgrid">
+      ${fld("O que precisa ser comprado <i>*</i>", inp("titulo", d.titulo, 'maxlength="140" required placeholder="Ex.: Notebooks para a equipe de suporte"'), "full")}
+      ${fld("Setor", `<input value="TI" disabled>`, "", "Compras pedidas por aqui entram como setor TI.")}
+      ${empresas.length ? fld("Empresa", selF("empresa", empresas, d.empresa, "—")) : "<span></span>"}
+      ${fld("Necessário até", `<input name="necessario_ate" type="date" min="${hoje()}" value="${esc(d.necessario_ate || "")}">`)}
+      ${fld("Forma de pagamento sugerida", selF("forma_pagamento", unicos(listaFc("formas_pagamento").concat(d.forma_pagamento ? [d.forma_pagamento] : [])), d.forma_pagamento, "A definir pelo Financeiro"))}
+      <div class="fld full"><span>Quem vai fazer a compra? <i>*</i></span><div style="display:flex;gap:18px;flex-wrap:wrap">${radio("quem_compra", "financeiro", "Financeiro/Compras", d.quem_compra !== "solicitante")}${radio("quem_compra", "solicitante", "Eu mesmo compro", d.quem_compra === "solicitante")}</div>
+        <small>Nos dois casos, você anexa o comprovante quando receber. O Financeiro pode mudar isso na aprovação.</small></div>
+      <div class="fld full"><span>Tipo de compra <i>*</i></span><div style="display:flex;gap:18px;flex-wrap:wrap">${Object.entries(REC).map(([k, l]) => radio("recorrencia", k, l, (d.recorrencia || "unica") === k)).join("")}</div><small id="recTxt">${REC_TXT[d.recorrencia || "unica"]}</small></div>
+      ${fld("Justificativa <i>*</i>", `<textarea name="justificativa" maxlength="2000" required placeholder="Por que a compra é necessária?">${esc(d.justificativa)}</textarea>`, "full")}
+      <label class="check full"><input type="checkbox" name="urgente" ${d.urgente ? "checked" : ""}> É urgente</label></div>
+      <div class="blk"><label>Itens</label><div id="itens">${it.map((i, k) => itemRow(i, k)).join("")}</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><button type="button" class="btn sm" data-act="compraItem">${ICON("plus")}Adicionar item</button><b id="compraTot" style="color:var(--heading)"></b></div></div>
+      <div class="blk"><label>Orçamentos (opcional)</label>
+        ${s && anexosC(s, "orcamento").length ? `<div class="files" style="margin-bottom:8px">${anexosC(s, "orcamento").map(a => `<div class="file">${ICON("clip")}<span class="nm"><button type="button" data-act="compraArq" data-c="${esc(a.caminho)}">${esc(a.nome)}</button></span><small>${tam(a.tamanho)}</small><button type="button" class="ib" data-act="compraRmArq" data-id="${a.id}" data-sol="${s.id}" aria-label="Remover">${ICON("trash")}</button></div>`).join("")}</div>` : ""}
+        <label class="drop">${ICON("upload")} <span id="compraArqsNomes">Clique para anexar orçamentos, prints ou PDFs</span><input type="file" id="compraArqs" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.xml,.doc,.docx,.xls,.xlsx" style="display:none"></label></div>
+      <div class="foot"><button type="button" class="btn ghost" data-act="fechar">Voltar</button><button class="btn primary">${ICON("ok")}${s ? (s.status === "reprovada" ? "Reenviar para aprovação" : "Salvar alterações") : "Enviar para o Financeiro"}</button></div></form>`);
+  totalCompra($("fCompra"));
+}
+async function salvarCompra(f) {
+  const d = ler(f), itens = lerItensCompra(f);
+  if (!itens.length) throw new Error("Inclua ao menos um item.");
+  const p = { titulo: d.titulo.trim(), setor: "TI", empresa: d.empresa || "", necessario_ate: d.necessario_ate || "", forma_pagamento: d.forma_pagamento || "", quem_compra: d.quem_compra || "financeiro",
+    recorrencia: d.recorrencia || "unica", justificativa: d.justificativa.trim(), urgente: !!d.urgente, itens };
+  const idAnt = Number(f.dataset.id) || null;
+  const { data: id, error } = await sb.rpc("fc_salvar", { p_id: idAnt, p });
+  if (error) throw error;
+  const arqs = [...($("compraArqs").files || [])];
+  if (arqs.length) { try { await enviarArqCompra(id, "orcamento", arqs); } catch (e) { erro(e); } }
+  fecharModal(); await carregarCompras(); if (S.view !== "compras") irPara("compras"); else render();
+  toast(idAnt ? "Solicitação atualizada." : `Solicitação ${codC(id)} enviada para o Financeiro.`);
+}
+async function enviarArqCompra(sid, tipo, files) {
+  for (const fl of files) {
+    if (fl.size > MAX_MB_FC * 1048576) { toast(`${fl.name} passa de ${MAX_MB_FC} MB e não foi enviado.`); continue; }
+    const seguro = fl.name.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w.\-]+/g, "_").slice(-80) || "arquivo";
+    const rid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).slice(0, 13);
+    const path = `${sid}/${tipo}/${rid}-${seguro}`;
+    const up = await sb.storage.from(BUCKET_FC).upload(path, fl, { contentType: fl.type || "application/octet-stream", upsert: false });
+    if (up.error) throw up.error;
+    const { error } = await sb.rpc("fc_anexo_registrar", { p_sol: sid, p_tipo: tipo, p_caminho: path, p_nome: fl.name, p_tamanho: fl.size, p_mime: fl.type || "" });
+    if (error) { await sb.storage.from(BUCKET_FC).remove([path]); throw error; }
+  }
+}
+function compraRegForm(id) {
+  const s = solC(id); if (!s) return;
+  abrirModal(tituloModal(`${s.status === "comprada" ? "Atualizar compra" : "Registrar compra"} ${codC(s.id)}`, `<p class="muted" style="margin:-4px 0 14px">${esc(s.titulo)}. Registre quando fizer o pedido; o comprovante você anexa em seguida.</p>`)
+    + `<form id="fCompraReg" data-id="${s.id}"><div class="fgrid">${fld("Nº do pedido", inp("pedido", s.pedido, 'maxlength="80"'))}${fld("Previsão de chegada", `<input name="previsao" type="date" value="${esc(s.previsao || "")}">`)}
+      ${fld("Observação", inp("obs", "", 'maxlength="300" placeholder="Opcional"'), "full")}</div>
+      <div class="foot"><button type="button" class="btn ghost" data-act="compra" data-id="${s.id}">Voltar</button><button class="btn primary">${ICON("ok")}Salvar</button></div></form>`);
+}
+function compraCompForm(id) {
+  const s = solC(id); if (!s) return;
+  const comps = anexosC(s, "comprovante").filter(a => !a.recusado);
+  abrirModal(tituloModal(`Comprovante de compra ${codC(s.id)}`, `<p class="muted" style="margin:-4px 0 14px">${esc(s.titulo)}${s.valor_estimado != null ? ` · estimado ${brl(s.valor_estimado)}` : ""}</p>`)
+    + (s.devolucao_obs ? `<div class="warnnote" style="margin-bottom:12px"><b>O Financeiro devolveu o comprovante anterior:</b> ${esc(s.devolucao_obs)}</div>` : "")
+    + `<form id="fCompComp" data-id="${s.id}">
+      <label class="drop">${ICON("upload")} Clique para anexar a nota fiscal, cupom ou comprovante (PDF ou foto, até ${MAX_MB_FC} MB)<input type="file" id="compCompArq" data-sol="${s.id}" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.xml" style="display:none"></label>
+      ${comps.length ? `<div class="files" style="margin-top:8px">${comps.map(a => `<div class="file">${ICON("clip")}<span class="nm"><button type="button" data-act="compraArq" data-c="${esc(a.caminho)}">${esc(a.nome)}</button></span><small>${tam(a.tamanho)}</small><button type="button" class="ib" data-act="compraRmArq" data-id="${a.id}" data-sol="${s.id}" aria-label="Remover">${ICON("trash")}</button></div>`).join("")}</div>` : `<p class="muted" style="margin:8px 0 0;font-size:13.5px">Nenhum comprovante anexado.</p>`}
+      <div class="fgrid" style="margin-top:14px">${fld("Valor pago (R$) <i>*</i>", inp("valor", numTxt(s.valor_pago ?? s.valor_estimado), 'inputmode="decimal" required'))}${fld("Data da compra <i>*</i>", `<input name="data" type="date" max="${hoje()}" required value="${esc(s.data_compra || hoje())}">`)}
+        ${fld("Nº da nota fiscal", inp("nf", s.nf_numero, 'maxlength="60"'))}${fld("Observação", inp("obs", "", 'maxlength="500" placeholder="Ex.: pago no cartão corporativo"'))}</div>
+      <div class="foot"><button type="button" class="btn ghost" data-act="compra" data-id="${s.id}">Voltar</button><button class="btn primary" ${comps.length ? "" : 'disabled title="Anexe o comprovante primeiro"'}>${ICON("ok")}Enviar para o Financeiro conferir</button></div></form>`);
+}
+function compraCancForm(id) {
+  const s = solC(id); if (!s) return;
+  abrirModal(tituloModal(`Cancelar ${codC(s.id)}`, `<p class="muted" style="margin:-4px 0 14px">${esc(s.titulo)}</p>`)
+    + `<form id="fCompraCanc" data-id="${s.id}">${fld("Motivo <i>*</i>", `<textarea name="motivo" maxlength="500" required></textarea>`, "full")}
+      <div class="foot"><button type="button" class="btn ghost" data-act="compra" data-id="${s.id}">Voltar</button><button class="btn danger">${ICON("x")}Cancelar solicitação</button></div></form>`);
+}
+
 // ---------- janelas ----------
 const MODAL = { reabrir:null };
 function abrirModal(html, cls = "") {
@@ -1084,6 +1272,7 @@ document.addEventListener("input", e => {
   if (t.id === "lSenha1") { const r = $("lRegras"); if (r) r.outerHTML = regrasHTML(t.value); }
   if (t.id === "impTxt") prepararImport(t.value);
   if (t.form && t.form.id === "fFat" && ["valor","nparc"].includes(t.name)) montarParcelas(t.form);
+  if (t.form && t.form.id === "fCompra" && t.closest(".itrow")) totalCompra(t.form);
   if (t.name === "cnpj") { const d = t.value.replace(/\D/g, "").slice(0, 14); if (d.length === 14) t.value = fCnpj(d); }
 });
 document.addEventListener("change", async e => {
@@ -1092,6 +1281,9 @@ document.addEventListener("change", async e => {
   if (t.dataset.fc) { S.f[t.dataset.fc] = t.checked ? "1" : ""; render(); return; }
   if (t.dataset.act === "ano") { S.ano = Number(t.value); render(); return; }
   if (t.dataset.act === "resolvidos") { S.mostrarResolvidos = t.checked; render(); return; }
+  if (t.id === "compCompArq" && t.files.length) { await enviarArqCompra(Number(t.dataset.sol), "comprovante", [...t.files]); await carregarCompras(); compraCompForm(Number(t.dataset.sol)); render(); return; }
+  if (t.id === "compraArqs") { $("compraArqsNomes").textContent = [...t.files].map(x => x.name).join(", ") || "Clique para anexar orçamentos, prints ou PDFs"; return; }
+  if (t.name === "recorrencia" && t.form && t.form.id === "fCompra") { $("recTxt").textContent = REC_TXT[t.value]; totalCompra(t.form); return; }
   if (t.dataset.up) { const d = t.closest(".drop"); enviarDocs(d.dataset.ent, Number(d.dataset.id), [...t.files]); return; }
   if (t.id === "impArq" && t.files[0]) { const tx = await t.files[0].text(); $("impTxt").value = tx.slice(0, 200000); prepararImport(tx); return; }
   const form = t.form;
@@ -1136,6 +1328,7 @@ document.addEventListener("click", async e => {
       case "rmRow": b.closest(".crow").remove(); break;
       case "fatTile": S.f = { comp: "", st: b.dataset.st }; S.q = ""; render(); break;
       case "fatTodos": S.f.comp = ""; render(); break;
+      case "cTile": S.q = ""; S.f = { cst: b.dataset.st }; render(); break;
       case "fatAprovar": { const f = S.fat.find(x => x.id === id); if (f.duplicada_de && !confirm(`Esta fatura parece repetir a #${f.duplicada_de}. Aprovar assim mesmo?`)) break; if (f.divergencia && !confirm(`${f.divergencia}. Aprovar com este valor?`)) break; await mudarStatusFat(id, "aprovada"); break; }
       case "fatPagar": fatPagar(id); break;
       case "fatStatus": await mudarStatusFat(id, b.dataset.st); break;
@@ -1147,6 +1340,15 @@ document.addEventListener("click", async e => {
       case "excluir": { if (!confirm("Excluir definitivamente? Fica registrado na auditoria. Para fornecedores e contratos, prefira desativar ou encerrar.")) break; const { error } = await sb.from(b.dataset.t).delete().eq("id", id); if (error) throw error; toast("Excluído."); fecharModal(); recarregar(); break; }
       case "docVer": { const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(b.dataset.c, 120); if (error) throw error; window.open(data.signedUrl, "_blank", "noopener"); break; }
       case "docDel": { if (!confirm("Remover este documento?")) break; const { error } = await sb.from("gf_anexos").delete().eq("id", id); if (error) throw error; await sb.storage.from(BUCKET).remove([b.dataset.c]); b.closest(".file").remove(); toast("Documento removido."); break; }
+      case "compra": abrirCompra(id); break;
+      case "compraForm": compraForm(id); break;
+      case "compraItem": $("itens").insertAdjacentHTML("beforeend", itemRow({}, $("itens").children.length)); break;
+      case "compraRmItem": if ($("itens").children.length > 1) b.closest(".itrow").remove(); break;
+      case "compraReg": compraRegForm(id); break;
+      case "compraComp": compraCompForm(id); break;
+      case "compraCanc": compraCancForm(id); break;
+      case "compraArq": { const { data, error } = await sb.storage.from(BUCKET_FC).createSignedUrl(b.dataset.c, 600); if (error) throw error; window.open(data.signedUrl, "_blank", "noopener"); break; }
+      case "compraRmArq": { if (!confirm("Remover este anexo?")) break; const { data: path, error } = await sb.rpc("fc_anexo_remover", { p_id: id }); if (error) throw error; await sb.storage.from(BUCKET_FC).remove([path]); await carregarCompras(); const sid = Number(b.dataset.sol); if ($("fCompComp")) compraCompForm(sid); else abrirCompra(sid); render(); break; }
       case "copiar": try { await navigator.clipboard.writeText(b.dataset.v); toast("Copiado."); } catch (x) { toast("Não foi possível copiar."); } break;
       case "csv": csvRelatorio(); break;
       case "imprimir": window.print(); break;
@@ -1196,6 +1398,10 @@ document.addEventListener("submit", async e => {
         toast("Configurações salvas."); recarregar(); break;
       }
       case "fImp": await importar(); break;
+      case "fCompra": await salvarCompra(f); break;
+      case "fCompraReg": { const { error } = await sb.rpc("fc_registrar_compra", { p_id: Number(f.dataset.id), p_pedido: f.pedido.value.trim(), p_previsao: f.previsao.value || null, p_obs: f.obs.value.trim() }); if (error) throw error; toast("Compra registrada."); await carregarCompras(); abrirCompra(Number(f.dataset.id)); render(); break; }
+      case "fCompComp": { const v = num(f.valor.value); if (!(v > 0)) throw new Error("Informe o valor pago."); const { error } = await sb.rpc("fc_enviar_comprovante", { p_id: Number(f.dataset.id), p_valor_pago: v, p_data_compra: f.data.value, p_nf: f.nf.value.trim(), p_obs: f.obs.value.trim() }); if (error) throw error; toast("Comprovante enviado. O Financeiro vai conferir e finalizar."); await carregarCompras(); fecharModal(); render(); break; }
+      case "fCompraCanc": { if (!f.motivo.value.trim()) throw new Error("Informe o motivo."); const { error } = await sb.rpc("fc_cancelar", { p_id: Number(f.dataset.id), p_motivo: f.motivo.value.trim() }); if (error) throw error; toast("Solicitação cancelada."); await carregarCompras(); fecharModal(); render(); break; }
     }
   } catch (x) { erro(x); }
   finally { if (btn && document.body.contains(btn)) btn.disabled = false; }

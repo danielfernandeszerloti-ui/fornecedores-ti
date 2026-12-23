@@ -3,7 +3,7 @@
 Sistema da TI para gerenciar **fornecedores, contratos, faturas, licenças, serviços, orçamento e incidentes**, com **indicadores para a diretoria**, **alertas automáticos** e **auditoria** de tudo o que é alterado. O visual segue o do **Zerbini Helpdesk**: fonte Poppins, cores e logotipo do Grupo Zerbini, cabeçalho com abas e tela de login com a mesma arte.
 
 - **Endereço:** https://fornecedores.grupozerbini.com.br
-- **Versão atual:** 1.2.0
+- **Versão atual:** 1.3.0
 - **Administrador inicial:** daniel.zerloti@grupozerbini.com.br
 
 ---
@@ -157,6 +157,17 @@ Fluxo: **Prevista → Recebida → Aprovada → Paga** (ou **Cancelada**).
 - **Avisos automáticos:**
   - **Acima do contratado:** o valor cobrado passou da tolerância (padrão: 2%) sobre o valor do contrato.
   - **Possível duplicada:** mesma NF do mesmo fornecedor, ou mesmo contrato, competência e valor. O sistema avisa antes de salvar e marca a fatura.
+
+### Compras (integração com Solicitações de Compra)
+
+A TI usa só este sistema; o Financeiro usa só o **Solicitações de Compra** (compras.grupozerbini.com.br). Os dois estão no **mesmo projeto Supabase** (`ypegracrmbiuvvhlxzyh`).
+
+- **Pedir uma compra:** aba **Compras → Nova solicitação**. O formulário é o mesmo do Compras (itens, valores, justificativa, urgência, data, quem compra, assinatura mensal/anual e orçamentos anexos). A solicitação entra como **setor TI** na fila normal do Financeiro, que recebe o e-mail de sempre.
+- **Acompanhar:** a aba mostra a situação de cada pedido, o próximo passo e o histórico. Quem pediu ajusta e reenvia (se reprovada), registra a compra (quando é ele quem compra), anexa o comprovante e cancela.
+- **Quem vê:** cada pessoa vê as próprias solicitações; **administrador e gestor de TI** veem todas as do setor TI.
+- **Faturas:** continuam como antes (lançar, anexar boleto e NF, o gestor aprova). Quando a TI **aprova** uma fatura, o Financeiro recebe e-mail e a fatura aparece no Compras, na tela **Faturas de TI**, com boleto, NF e linha digitável. O Financeiro registra o pagamento lá (data, observação e comprovante opcional); aqui a fatura passa para **paga**, a auditoria mostra quem pagou e o administrador e o gestor de TI recebem e-mail.
+- **Login:** a sessão daqui (senha + autenticador) vale para as funções do Compras; no Compras, o Financeiro continua entrando com senha + código por e-mail.
+- O pagamento pelo próprio Fornecedores (perfil Financeiro) continua existindo, mas o caminho normal agora é o Financeiro pagar pelo Compras.
 
 ### Licenças
 Produto, fornecedor e contrato, tipo, **quantidade contratada, em uso e disponível**, custo por licença por mês, empresa e centro de custo, responsável e data da última contagem.
@@ -444,7 +455,7 @@ O texto é neutro porque o mesmo e-mail serve para o Compras e para o Fornecedor
 1. Substitua os arquivos alterados no repositório (Add file → Upload files, ou edite pelo GitHub). O Pages publica em 1 ou 2 minutos.
 2. Mantenha o arquivo `CNAME` na raiz.
 3. Quando houver mudança no banco, a versão nova traz um SQL próprio de atualização. **Não rode o `instalar.sql` de novo.**
-4. Peça aos usuários um **Ctrl + F5** se a tela antiga continuar aparecendo. O `index.html` carrega o `app.js` com a versão no endereço (`app.js?v=1.2.0`), o que força a atualização.
+4. Peça aos usuários um **Ctrl + F5** se a tela antiga continuar aparecendo. O `index.html` carrega o `app.js` com a versão no endereço (`app.js?v=1.3.0`), o que força a atualização.
 
 ---
 
@@ -584,7 +595,8 @@ fornecedores-ti/
 ├── README.md           # este guia
 └── supabase/
     ├── instalar.sql          # instalação do banco do zero (rodar uma vez)
-    └── atualizar-1.1.0.sql   # atualização de quem já tinha instalado a 1.0 (compras parceladas)
+    ├── atualizar-1.1.0.sql   # atualização de quem já tinha instalado a 1.0 (compras parceladas)
+    └── atualizar-1.3.0.sql   # integração com o Solicitações de Compra (rodar depois do instalar.sql do Compras)
 ```
 
 ---
@@ -593,6 +605,7 @@ fornecedores-ti/
 
 | Versão | Data | Mudanças |
 |---|---|---|
+| 1.3.0 | 23/12/2026 | Integração com o Solicitações de Compra, no mesmo banco: aba **Compras** (pedir, acompanhar, anexar comprovante, cancelar), faturas aprovadas vão para a tela **Faturas de TI** do Compras, onde o Financeiro registra o pagamento; e-mails de aviso nos dois sentidos. Exige `supabase/atualizar-1.3.0.sql` (já aplicado no projeto) |
 | 1.2.0 | 22/12/2026 | Novo visual, igual ao do Zerbini Helpdesk: fonte Poppins, cores, logotipo, cabeçalho com abas no topo, etiquetas e tela de login com a arte do Helpdesk. Nenhuma mudança no banco |
 | 1.1.0 | 09/12/2026 | Compra parcelada: lança todas as parcelas de uma vez (um boleto por parcela), mostra "parcela X de Y" e as demais parcelas da compra. A regra de duplicidade passa a aceitar a mesma NF em parcelas diferentes. Exige rodar `supabase/atualizar-1.1.0.sql` |
 | 1.0.2 | 09/12/2026 | Faturas abrem mostrando todos os meses (em aberto primeiro, pelo vencimento mais próximo; depois as pagas, das mais recentes). Botão "Ver todos os meses" para limpar o filtro de competência |
