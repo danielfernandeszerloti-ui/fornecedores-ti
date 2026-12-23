@@ -1,7 +1,7 @@
 // Zerbini Gestão TI (fornecedores, contratos e despesas de TI) — Grupo Zerbini
 // Login: e-mail + senha forte + código do app autenticador (MFA TOTP do Supabase).
 "use strict";
-const VERSAO = "1.3.1";
+const VERSAO = "1.3.2";
 const sb = supabase.createClient(GF_CONFIG.supabaseUrl, GF_CONFIG.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true, storageKey: "gf-auth" } });
 const BUCKET = "ti-fornecedores", MAX_MB = 20;
 // mesma identidade visual do Helpdesk (logo azul no tema claro, branco no escuro, arte do login)
