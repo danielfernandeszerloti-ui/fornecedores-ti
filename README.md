@@ -1,9 +1,11 @@
-# Fornecedores, Contratos e Despesas de TI · Grupo Zerbini
+# Zerbini Gestão TI · Grupo Zerbini
+
+(Antes chamado **Fornecedores TI**. O endereço continua o mesmo.)
 
 Sistema da TI para gerenciar **fornecedores, contratos, faturas, licenças, serviços, orçamento e incidentes**, com **indicadores para a diretoria**, **alertas automáticos** e **auditoria** de tudo o que é alterado. O visual segue o do **Zerbini Helpdesk**: fonte Poppins, cores e logotipo do Grupo Zerbini, cabeçalho com abas e tela de login com a mesma arte.
 
 - **Endereço:** https://fornecedores.grupozerbini.com.br
-- **Versão atual:** 1.3.0
+- **Versão atual:** 1.3.1
 - **Administrador inicial:** daniel.zerloti@grupozerbini.com.br
 
 ---
@@ -605,6 +607,7 @@ fornecedores-ti/
 
 | Versão | Data | Mudanças |
 |---|---|---|
+| 1.3.1 | 23/12/2026 | Novo nome: **Zerbini Gestão TI** (tela de login, cabeçalho, título da aba, e-mails e Hub). Quem já tem o autenticador continua vendo "Fornecedores TI" no app, e funciona igual |
 | 1.3.0 | 23/12/2026 | Integração com o Solicitações de Compra, no mesmo banco: aba **Compras** (pedir, acompanhar, anexar comprovante, cancelar), faturas aprovadas vão para a tela **Faturas de TI** do Compras, onde o Financeiro registra o pagamento; e-mails de aviso nos dois sentidos. Exige `supabase/atualizar-1.3.0.sql` (já aplicado no projeto) |
 | 1.2.0 | 22/12/2026 | Novo visual, igual ao do Zerbini Helpdesk: fonte Poppins, cores, logotipo, cabeçalho com abas no topo, etiquetas e tela de login com a arte do Helpdesk. Nenhuma mudança no banco |
 | 1.1.0 | 09/12/2026 | Compra parcelada: lança todas as parcelas de uma vez (um boleto por parcela), mostra "parcela X de Y" e as demais parcelas da compra. A regra de duplicidade passa a aceitar a mesma NF em parcelas diferentes. Exige rodar `supabase/atualizar-1.1.0.sql` |

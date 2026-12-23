@@ -1,7 +1,7 @@
-// Fornecedores, Contratos e Despesas de TI — Grupo Zerbini
+// Zerbini Gestão TI (fornecedores, contratos e despesas de TI) — Grupo Zerbini
 // Login: e-mail + senha forte + código do app autenticador (MFA TOTP do Supabase).
 "use strict";
-const VERSAO = "1.3.0";
+const VERSAO = "1.3.1";
 const sb = supabase.createClient(GF_CONFIG.supabaseUrl, GF_CONFIG.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true, storageKey: "gf-auth" } });
 const BUCKET = "ti-fornecedores", MAX_MB = 20;
 // mesma identidade visual do Helpdesk (logo azul no tema claro, branco no escuro, arte do login)
@@ -105,7 +105,7 @@ function gateHTML() {
   const temaIc = `<button class="ib login-tema" data-act="tema" title="Tema claro/escuro" aria-label="Alternar tema">${ICON("moon")}</button>`;
   return `<div class="login"><div class="login-lado"><img src="${esc(ARTE)}" alt="" class="login-arte">
       <div class="login-legenda"><span class="login-selo">TI · Grupo Zerbini</span><p class="login-frase">Fornecedores, contratos e despesas de TI num só lugar, com aviso antes de cada vencimento.</p></div></div>
-    <div class="login-form">${temaIc}<div class="login-marca">${logos("")}<div><h1>Fornecedores TI</h1><p>Fornecedores, contratos e despesas de TI do Grupo Zerbini</p></div></div>
+    <div class="login-form">${temaIc}<div class="login-marca">${logos("")}<div><h1>Zerbini Gestão TI</h1><p>Fornecedores, contratos e despesas de TI do Grupo Zerbini</p></div></div>
       ${gateCartao()}</div></div>`;
 }
 function gateCartao() {
@@ -118,7 +118,7 @@ function gateCartao() {
     <p>Você entrou como <b>${esc(L.email)}</b>, mas ainda não faz parte da equipe deste sistema. Peça ao administrador de TI para liberar seu acesso.</p>
     <div class="gate-links">${sair}</div></div></div>`;
   if (L.etapa === "totp") return card("fTotp", `
-    <h2>Código do autenticador</h2><p>Abra o app autenticador no celular e digite o código de 6 dígitos de <b>Fornecedores TI</b>.</p>
+    <h2>Código do autenticador</h2><p>Abra o app autenticador no celular e digite o código de 6 dígitos de <b>Zerbini Gestão TI</b> (quem cadastrou antes vê como <b>Fornecedores TI</b>).</p>
     <input id="lTotp" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required aria-label="Código do autenticador">
     ${msg}<button class="btn primary" style="justify-content:center">Confirmar</button>
     <div class="gate-links"><span class="muted" style="font-size:13px">Perdeu o celular? Fale com o administrador.</span>${sair}</div>`);
@@ -205,7 +205,7 @@ async function iniciarCadastroTotp() {
   try {
     const { data: fl } = await sb.auth.mfa.listFactors();
     for (const x of (fl && fl.all) || []) if (x.factor_type === "totp" && x.status !== "verified") await sb.auth.mfa.unenroll({ factorId: x.id });
-    const { data, error } = await sb.auth.mfa.enroll({ factorType: "totp", friendlyName: "Fornecedores TI", issuer: "Fornecedores TI · Zerbini" });
+    const { data, error } = await sb.auth.mfa.enroll({ factorType: "totp", friendlyName: "Zerbini Gestão TI", issuer: "Zerbini Gestão TI" });
     if (error) throw error;
     L.enroll = { id: data.id, qr: data.totp.qr_code, secret: data.totp.secret };
     render(); setTimeout(() => $("lTotp") && $("lTotp").focus(), 50);
@@ -289,7 +289,7 @@ function render() {
   const foco = document.activeElement && document.activeElement.id === "fq" ? document.activeElement.selectionStart : null;
   root.innerHTML = `<div class="app">
     <header class="topo"><div class="topo-interno">
-      <a class="marca" href="#painel" data-act="go" data-v="painel">${logos("marca-logo")}<div><strong>Fornecedores TI</strong><small>Fornecedores, contratos e despesas de TI</small></div></a>
+      <a class="marca" href="#painel" data-act="go" data-v="painel">${logos("marca-logo")}<div><strong>Zerbini Gestão TI</strong><small>Fornecedores, contratos e despesas de TI</small></div></a>
       <div class="usuario"><button class="ib" data-act="tema" title="Tema claro/escuro" aria-label="Alternar tema">${ICON("moon")}</button>
         <span class="usuario-nome" title="${esc(S.eu.email)}">${esc(S.eu.nome)}<small>${esc(PAPEIS[S.eu.papel] || "")}</small></span>
         <span class="avatar">${esc(iniciais(S.eu.nome))}</span>

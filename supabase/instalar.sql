@@ -333,7 +333,7 @@ language sql stable security definer set search_path = public as $$
   || '<div style="max-width:620px;margin:0 auto;background:#fff;border-radius:10px;overflow:hidden;border:1px solid #e3e4ec">'
   || '<div style="height:4px;background:linear-gradient(90deg,#4be0db,#212f96,#f9518d);background-color:#212f96"></div>'
   || '<div style="padding:22px 26px">'
-  || '<div style="font-size:12px;color:#6b7085;margin-bottom:6px">Fornecedores e Despesas de TI · Grupo Zerbini</div>'
+  || '<div style="font-size:12px;color:#6b7085;margin-bottom:6px">Zerbini Gestão TI · Grupo Zerbini</div>'
   || '<h2 style="margin:0 0 8px;font-size:19px;color:#16215e">' || public.gf_esc(p_titulo) || '</h2>'
   || '<p style="margin:0 0 14px;font-size:14px;color:#3b4255">' || public.gf_esc(p_intro) || '</p>'
   || coalesce(p_corpo, '')
